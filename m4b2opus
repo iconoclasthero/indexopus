@@ -344,6 +344,138 @@ m4bsplit(){
 
 ##--> m4bsplit() <--##################################################################################
 
+
+m4bsplit(){
+## Original code from: http://crunchbang.org/forums/viewtopic.php?id=38748#p414992 @ m4bronto
+## The filename limit is 255 bytes, not 255 characters. UTF-8 titles can
+## therefore exceed the limit even when their character count looks safe.
+## The book title is shortened first; chapter titles are shortened only
+## when the book title has reached its minimum length of 15 characters.
+
+  local outputdir START first start end partnum n chapter max_digits
+  local localtitle="$title" fixedchars maxchapter chapterlimit
+  local bytes titlebytes titlebudget truncated ext outfile outfilename
+  local i
+
+  local -a outfilenames=()
+
+  outputdir="$2"
+  START=1
+  ffprobe -i file:"$1" 2> "/tmp/.tmp$stamp"
+
+  chapters=$(grep -cE 'Chapter #[[:digit:]]:[[:digit:]]{1,3}: start' "/tmp/.tmp$stamp")
+
+  (( chapters < 100 )) && max_digits=2 || max_digits=3
+
+  if (( mp3 )); then
+    ext="mp3"
+  else
+    ext="m4a"
+  fi
+
+  ## First pass: build the prospective filenames and find the longest
+  ## chapter-title contribution. Part numbers are padded to max_digits.
+
+  n="$START"
+  while read -r first _ _ start _ end; do
+    if [[ "$first" == "Chapter" ]]; then
+      read  # discard the Metadata line
+      read _ _ chapter
+
+      chapter="${chapter/audiobb.com_}"
+      chapter="${chapter//\//\\}"  # Replace path separators in chapter titles
+      [[ -z "$chapter" ]] && printf -v chapter "Chapter %0${max_digits}d" "$n"
+
+      partnum=$(printf "%0${max_digits}d" "$n")
+      outfilename="$localtitle -- Part $partnum: $chapter.$ext"
+      outfilenames+=( "$outfilename" )
+
+      (( n++ ))
+    fi
+  done < "/tmp/.tmp$stamp"
+
+  ## Calculate the fixed filename overhead and the longest chapter title.
+  ## All fixed characters are ASCII, so their character and byte counts match.
+
+  fixedchars=" -- Part $partnum: .$ext"
+  fixedchars="${#fixedchars}"
+  titlebytes=$(printf '%s' "$localtitle" | wc -c)
+  maxchapter=0
+
+  for i in "${outfilenames[@]}"; do
+    bytes=$(printf '%s' "$i" | wc -c)
+    chapterbytes=$(( bytes - titlebytes - fixedchars ))
+    (( chapterbytes > maxchapter )) && maxchapter="$chapterbytes"
+  done
+
+  ## Shorten the book title only as much as necessary to fit the longest
+  ## chapter title. Retain at least 15 characters of the original title.
+
+  titlebudget=$(( 255 - fixedchars - maxchapter ))
+  truncated=0
+
+  if (( titlebytes > titlebudget )); then
+    truncated=1
+    while (( ${#localtitle} > 15 )) &&
+          (( $(printf '%s…' "$localtitle" | wc -c) > titlebudget )); do
+      localtitle="${localtitle%?}"
+    done
+    localtitle+="…"
+  fi
+
+  ## Whatever space remains is the chapter-title byte budget.
+
+  titlebytes=$(printf '%s' "$localtitle" | wc -c)
+  chapterlimit=$(( 255 - fixedchars - titlebytes ))
+
+  ## Second pass: split the chapters. Only truncate chapter titles when
+  ## the book title has already reached its minimum length.
+
+  n="$START"
+  while read -r first _ _ start _ end; do
+    if [[ "$first" == "Chapter" ]]; then
+      read  # discard the Metadata line
+      read _ _ chapter
+
+      chapter="${chapter/audiobb.com_}"
+      chapter="${chapter//\//\\}"
+      [[ -z "$chapter" ]] && printf -v chapter "Chapter %0${max_digits}d" "$n"
+
+      partnum=$(printf "%0${max_digits}d" "$n")
+
+      if (( $(printf '%s' "$chapter" | wc -c) > chapterlimit )); then
+        while (( $(printf '%s…' "$chapter" | wc -c) > chapterlimit )); do
+          chapter="${chapter%?}"
+        done
+        chapter+="…"
+      fi
+
+      outfile="$outputdir/$localtitle -- Part $partnum: $chapter.$ext"
+
+      printf '%sCreating %s\n' "$relipsis" "$outfile"
+      (( verbose )) && printf '\n[verbose] ffmpeg ... -ss %s -to %s ...\n\n' "${start%?}" "$end"
+
+      ffmpeg -n \
+             -nostdin \
+             -hide_banner \
+             -stats \
+             -v error \
+             -ss "${start%?}" \
+             -to "$end" \
+             -i file:"$1" \
+             -vn \
+             -codec copy \
+             file:"$outfile"
+
+      (( n++ ))
+    fi
+  done < "/tmp/.tmp$stamp"
+
+  rm "/tmp/.tmp$stamp"
+} ## m4bsplit()
+
+##--> m4bsplit() <--##################################################################################
+
 rmyn(){
  local quiet
  [[ "$1" = '-q' ]] && quiet=true && shift
