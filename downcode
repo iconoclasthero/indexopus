@@ -38,6 +38,7 @@ revertname(){
     for i in *.24.flac; do
       mv "$i" "${i/.24.flac/.flac}"
     done
+  fi
   yn "Do you wish to continue processing the directory?" || exit 130
 }
 
