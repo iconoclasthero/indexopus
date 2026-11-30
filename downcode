@@ -31,6 +31,16 @@ yn(){
   done
 }
 
+revertname(){
+  local i
+  ls -la1 *.flac
+  if yn "Do you want to revert all *.24.flac files back to the original names?"; then
+    for i in *.24.flac; do
+      mv "$i" "${i/.24.flac/.flac}"
+    done
+  yn "Do you wish to continue processing the directory?" || exit 130
+}
+
 help(){
   cat <<'EOF'
 Usage: downcode [OPTIONS]
@@ -51,6 +61,8 @@ Options:
 
   -T, --TEST   Test both the original 24-bit and resulting 16-bit FLAC files.
 
+  -U, --undo   Rename all *.24.flac files back to original, overwriting new files.
+
   -h, --help   Display this help and exit.
 EOF
 }
@@ -58,6 +70,7 @@ EOF
 while (( "$#" )); do
   [[ "$1" =            '--edit' ]] && { editscript;    shift; exit "$?"; }
   [[ "$1" =            '--help' ]] && { help;          shift; exit "$?"; }
+  [[ "$1" =        @(-U|--undo) ]] && { undo=1;        shift; continue; }
   [[ "$1" =         @(-y|--yes) ]] && { YES=1;         shift; continue; }
   [[ "$1" =         @(-Y|--YES) ]] && { YES=2;         shift; continue; }
   [[ "$1" =        @(-t|--test) ]] && { test=1;        shift; continue; }
@@ -66,6 +79,8 @@ while (( "$#" )); do
   printf 'Passed option `%s` unrecognized; removing and continuing.\n' "$1"
   shift
 done
+
+(( undo )) && revertname
 
 if (( YES > 1 )); then
   printf 'Option `-Y|--YES` selected; both the initial confirmation of reducing sample rate and final removal of 24-bit backups will be skipped (rmr --force)\n'
